@@ -37,6 +37,7 @@ def main():
     med = {k: float(np.median(v[skip:])) for k, v in odo.ms.items()}
     total = sum(med.values())
     err = drift(est, true) if len(est) > 20 else float("nan")
+    settled = drift(est[10:], true[10:]) if len(est) > 30 else float("nan")
 
     print(f"\n{a.data}: {len(scans)} scans, {int(np.mean([len(s) for s in scans])):,} points each, "
           f"{int(np.median(odo.used)):,} used by ICP")
@@ -44,6 +45,7 @@ def main():
         print(f"  {k:13}{v:9.2f} ms")
     print(f"  {'total':13}{total:9.2f} ms   = {1e3 / total:.0f} scans/s (a LiDAR makes about 10)")
     print(f"  drift        {err:9.2f} %" + (f"    ICP steps: {np.median(odo.iters):.0f}" if odo.iters else ""))
+    print(f"  after scan 10{settled:9.2f} %")
 
     out = Path("results")
     out.mkdir(exist_ok=True)
@@ -52,9 +54,10 @@ def main():
         w = csv.writer(f)
         if new:
             w.writerow(["when", "data", "frames", "voxel", "icp", "scan", "sort", "keep", "icp_points",
-                        *med, "total_ms", "drift_pct"])
+                        *med, "total_ms", "drift_pct", "settled_pct"])
         w.writerow([time.strftime("%Y-%m-%d %H:%M"), a.data, len(scans), a.voxel, a.icp, a.scan, a.sort, a.keep,
-                    int(np.median(odo.used)), *(round(v, 3) for v in med.values()), round(total, 3), round(err, 3)])
+                    int(np.median(odo.used)), *(round(v, 3) for v in med.values()), round(total, 3), round(err, 3),
+                    round(settled, 3)])
     draw(odo.map.point_cloud(), np.array(est), true, out / "map.png", a)
     print("saved results/map.png, added a row to results/runs.csv")
 

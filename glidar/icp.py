@@ -129,7 +129,6 @@ class Grid:
             output_dtypes=[mx.float32, mx.int32],
         )
         target = self.points[mx.maximum(idx, mx.array(0, mx.int32))]
-        mx.eval(target, d2)
         return target, d2
 
 
@@ -153,21 +152,25 @@ def nearest(q, m, cell=1.0):
 
 
 def normal_equations(q, target, d2, max_dist, kernel):
-    q, target, d2 = np.asarray(q), np.asarray(target), np.asarray(d2)
+    if not isinstance(q, mx.array):
+        q = mx.array(np.asarray(q), mx.float32)
+    if not isinstance(target, mx.array):
+        target = mx.array(np.asarray(target), mx.float32)
+    if not isinstance(d2, mx.array):
+        d2 = mx.array(np.asarray(d2), mx.float32)
+
     ok = d2 < max_dist ** 2
-    r = np.where(ok[:, None], q - target, 0.0)
-    e2 = np.sum(r ** 2, axis=1)
-    w = np.where(ok, (kernel / (kernel + e2)) ** 2, 0.0)
+    r = mx.where(ok[:, None], q - target, 0.0)
+    w = mx.where(ok, (kernel / (kernel + (r ** 2).sum(-1))) ** 2, 0.0)
     x, y, z = q[:, 0], q[:, 1], q[:, 2]
-    J = np.zeros((len(q), 3, 6), dtype=q.dtype)
-    J[:, 0, 0] = 1
-    J[:, 1, 1] = 1
-    J[:, 2, 2] = 1
-    J[:, 0, 4], J[:, 0, 5] = z, -y
-    J[:, 1, 3], J[:, 1, 5] = -z, x
-    J[:, 2, 3], J[:, 2, 4] = y, -x
-    return (np.einsum("nji,n,njk->ik", J, w, J),
-            np.einsum("nji,n,nj->i", J, w, r))
+    o, i = mx.zeros(len(q)), mx.ones(len(q))
+    J = mx.stack([mx.stack([i, o, o, o, z, -y], -1),
+                  mx.stack([o, i, o, -z, o, x], -1),
+                  mx.stack([o, o, i, y, -x, o], -1)], 1)
+    Jw = (J * w[:, None, None]).reshape(-1, 6)
+    H = Jw.T @ J.reshape(-1, 6)
+    b = Jw.T @ r.reshape(-1)
+    return H, b
 
     """Turn the matched pairs into a 6x6 system.
 
@@ -200,7 +203,8 @@ def align(points, map_points, guess, max_dist, kernel,
         q = points @ T[:3, :3].T + T[:3, 3]
         target, d2 = grid.nearest(q)
         H, b = normal_equations(q, target, d2, max_dist, kernel)
-        dx = np.linalg.solve(H + 1e-9 * np.eye(6), -b)
+        mx.eval(H, b)
+        dx = np.linalg.solve(np.array(H, np.float64) + 1e-9 * np.eye(6), -np.array(b, np.float64))
         T = small_move(dx) @ T
 
         if np.linalg.norm(dx) < tol:

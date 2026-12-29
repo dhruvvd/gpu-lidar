@@ -60,6 +60,13 @@ def test_2_normal_equations(eq):
     np.testing.assert_allclose(H, np.einsum("nji,n,njk->ik", J, w, J), rtol=1e-3, atol=1e-2)
 
 
+def test_2_normal_equations_stays_in_mlx():
+    q = mx.array([[1.0, 2.0, 3.0]])
+    H, b = icp.normal_equations(q, q, mx.array([0.0]), 1.0, 0.7)
+    assert isinstance(H, mx.array)
+    assert isinstance(b, mx.array)
+
+
 @pytest.mark.parametrize("module", [icp, icp_solution], ids=["mine", "solution"])
 def test_3_align_recovers_a_known_move(module):
     pts = voxel_filter(load("sim", 2)[0][0], 0.5)

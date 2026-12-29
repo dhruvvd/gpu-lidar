@@ -49,5 +49,13 @@ def _kitti(folder, frames):
         T[:3, 3] = [scale * 6378137 * np.deg2rad(lon),
                     scale * 6378137 * np.log(np.tan(np.deg2rad(90 + lat) / 2)), alt]
         poses.append(T)
-    # These are IMU poses. The LiDAR sits about 0.8 m away, so expect small errors in turns.
-    return scans, np.linalg.inv(poses[0]) @ np.array(poses)
+    poses = np.linalg.inv(poses[0]) @ np.array(poses)
+    # These are IMU poses. Move them to the LiDAR, using the calibration file.
+    calib = folder.parent / "calib_imu_to_velo.txt"
+    if not calib.exists():
+        raise SystemExit(f"missing {calib}")
+    rows = dict(line.split(":", 1) for line in calib.read_text().splitlines() if ":" in line)
+    X = np.eye(4)
+    X[:3, :3] = np.array(rows["R"].split(), float).reshape(3, 3)
+    X[:3, 3] = np.array(rows["T"].split(), float)
+    return scans, X @ poses @ np.linalg.inv(X)
