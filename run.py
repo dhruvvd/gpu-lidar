@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Drive through a recording, time every stage and measure the drift.
+"""Drive through simulated scans, time every stage and measure drift.
 
-  python run.py                                   KISS-ICP as it ships (CPU)
-  python run.py --voxel gpu --scan mine           your prefix sum inside the voxel filter
-  python run.py --icp mine --keep 0.5             your ICP with more points
-  python run.py --data kitti --frames 150         real recording (WITH_KITTI=1 bash setup.sh)
+  python run.py                       KISS-ICP registration
+  python run.py --icp mine            custom GPU registration
+  python run.py --icp mine --keep 0   custom registration using every point
 """
 import argparse
 import csv
@@ -19,17 +18,13 @@ from glidar.pipeline import Odometry, drift
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data", default="sim", help="sim, kitti, or a KITTI drive folder")
     p.add_argument("--frames", type=int, default=60)
-    p.add_argument("--voxel", choices=["kiss", "gpu"], default="kiss")
-    p.add_argument("--icp", choices=["kiss", "mine", "solution"], default="kiss")
-    p.add_argument("--scan", choices=["mlx", "two_pass", "mine"], default="mlx")
-    p.add_argument("--sort", choices=["mlx", "mine"], default="mlx")
+    p.add_argument("--icp", choices=["kiss", "mine"], default="kiss")
     p.add_argument("--keep", type=float, default=1.5, help="cube size in m for ICP points; 0 = all points")
     a = p.parse_args()
 
-    scans, true = load(a.data, a.frames)
-    odo = Odometry(a.voxel, a.icp, a.scan, a.sort, a.keep)
+    scans, true = load(a.frames)
+    odo = Odometry(icp=a.icp, keep=a.keep)
     est = [odo.add(s) for s in scans]
     if len(est) < 30:
         print("(use 30+ frames for a meaningful drift number)")
@@ -39,7 +34,7 @@ def main():
     err = drift(est, true) if len(est) > 20 else float("nan")
     settled = drift(est[10:], true[10:]) if len(est) > 30 else float("nan")
 
-    print(f"\n{a.data}: {len(scans)} scans, {int(np.mean([len(s) for s in scans])):,} points each, "
+    print(f"\nsim: {len(scans)} scans, {int(np.mean([len(s) for s in scans])):,} points each, "
           f"{int(np.median(odo.used)):,} used by ICP")
     for k, v in med.items():
         print(f"  {k:13}{v:9.2f} ms")
@@ -53,9 +48,9 @@ def main():
     with log.open("a", newline="") as f:
         w = csv.writer(f)
         if new:
-            w.writerow(["when", "data", "frames", "voxel", "icp", "scan", "sort", "keep", "icp_points",
+            w.writerow(["when", "data", "frames", "icp", "keep", "icp_points",
                         *med, "total_ms", "drift_pct", "settled_pct"])
-        w.writerow([time.strftime("%Y-%m-%d %H:%M"), a.data, len(scans), a.voxel, a.icp, a.scan, a.sort, a.keep,
+        w.writerow([time.strftime("%Y-%m-%d %H:%M"), "sim", len(scans), a.icp, a.keep,
                     int(np.median(odo.used)), *(round(v, 3) for v in med.values()), round(total, 3), round(err, 3),
                     round(settled, 3)])
     draw(odo.map.point_cloud(), np.array(est), true, out / "map.png", a)
@@ -75,7 +70,7 @@ def draw(pts, est, true, path, a):
     ax.plot(*est[:, :2, 3].T, color="#ff5c5c", lw=1.2, label="estimated path")
     ax.set_aspect("equal")
     ax.axis("off")
-    ax.set_title(f"voxel={a.voxel}  icp={a.icp}  keep={a.keep}", color="white")
+    ax.set_title(f"icp={a.icp}  keep={a.keep}", color="white")
     ax.legend(facecolor="#0b0d12", labelcolor="white", loc="upper right")
     fig.savefig(path, dpi=150, bbox_inches="tight", facecolor=fig.get_facecolor())
 

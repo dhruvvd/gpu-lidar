@@ -1,13 +1,4 @@
-"""YOUR alignment step from the KISS-ICP paper: line a scan up with the map.
-
-Start slow and simple. NumPy is fine, and brute force is fine for nearest() while you get the
-math right. Metal comes later. Work through the three functions in order:
-
-    python -m pytest -q -rs tests/test_icp.py      each test says which function it needs
-    python run.py --icp mine                       once all three pass
-
-Stuck for too long? glidar/icp_solution.py has a working version.
-"""
+"""GPU-accelerated point-to-point ICP registration."""
 from itertools import product
 import numpy as np
 import mlx.core as mx
@@ -141,10 +132,6 @@ def nearest(q, m, cell=1.0):
 
     Points with no map point within `cell` meters may return anything for the first value, as
     long as the squared distance is np.inf or the true (larger) squared distance.
-
-    First version: compare all pairs, in chunks of points so you don't run out of memory.
-    Next version:  sort the map into cubes of side `cell`, then look only in the 27 cubes
-                   around each point. That is the one to turn into a Metal kernel.
     """
     if len(m) == 0:
         return np.zeros_like(q), np.full(len(q), np.inf)
@@ -152,6 +139,7 @@ def nearest(q, m, cell=1.0):
 
 
 def normal_equations(q, target, d2, max_dist, kernel):
+    """Build the robust weighted 6x6 normal equations for matched point pairs."""
     if not isinstance(q, mx.array):
         q = mx.array(np.asarray(q), mx.float32)
     if not isinstance(target, mx.array):
@@ -172,24 +160,10 @@ def normal_equations(q, target, d2, max_dist, kernel):
     b = Jw.T @ r.reshape(-1)
     return H, b
 
-    """Turn the matched pairs into a 6x6 system.
-
-    q [N, 3] points, target [N, 3] their matches, d2 [N] squared distances
-    returns (H [6, 6], b [6])
-
-    For each pair closer than max_dist:
-        r = q - target                       what is left to fix
-        J = [ I , -skew(q) ]                 [3, 6]: how r changes with a small shift and turn
-        w = (kernel / (kernel + |r|^2))^2    far-apart pairs count less (Geman-McClure)
-    H = sum of J^T w J      b = sum of J^T w r
-
-    skew(q) is the matrix with skew(q) @ v == cross(q, v). The unknowns are ordered
-    (shift x y z, turn x y z).
-    """
-
 
 def align(points, map_points, guess, max_dist, kernel,
           cell=1.0, iters=100, tol=1e-4):
+    """Align scan points to the map, starting from `guess`."""
     if len(map_points) == 0:
         return guess, 0
     center = guess[:3, 3].copy()
@@ -212,22 +186,6 @@ def align(points, map_points, guess, max_dist, kernel,
 
     T[:3, 3] += center
     return T, used
-    
-
-    """Pose of the scan in the map. guess is a 4x4 pose. Returns (pose 4x4, iterations used).
-
-    Start from guess. Then repeat, at most `iters` times:
-        1. move the points by the current pose
-        2. nearest(), then normal_equations()
-        3. solve H dx = -b
-        4. new pose = small_move(dx) @ pose
-        5. stop when the length of dx is below tol
-    If the map is empty, return (guess, 0).
-
-    small_move(dx) is given below. If you use float32 (MLX and Metal do), first subtract the
-    guess position from both the map and the pose, and add it back at the end. Far from the
-    origin, float32 is too coarse.
-    """
 
 
 def small_move(dx):

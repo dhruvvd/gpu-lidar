@@ -1,4 +1,4 @@
-"""KISS-ICP's loop with every stage swappable and timed."""
+"""KISS-ICP's odometry loop with a selectable registration implementation."""
 import time
 from collections import defaultdict
 
@@ -11,25 +11,20 @@ from kiss_icp.threshold import get_threshold_estimator
 from kiss_icp.voxelization import voxel_down_sample
 
 from . import icp as my_icp
-from . import icp_solution
-from .voxel import voxel_filter
 
 
 class Odometry:
     """keep: cube size for the points given to ICP, in meters. Smaller = more points.
     KISS-ICP uses 1.5. 0 means every point that survives preprocessing."""
 
-    def __init__(self, voxel="kiss", icp="kiss", scan="mlx", sort="mlx", keep=1.5, map_cell=1.0):
+    def __init__(self, icp="kiss", keep=1.5, map_cell=1.0):
         c = KISSConfig()
         c.mapping.voxel_size, c.data.deskew = map_cell, False
-        self.voxel, self.icp, self.scan, self.sort, self.keep, self.cell = voxel, icp, scan, sort, keep, map_cell
+        self.icp, self.keep, self.cell = icp, keep, map_cell
         self.pre, self.reg = get_preprocessor(c), get_registration(c)
         self.map, self.thr = get_voxel_hash_map(c), get_threshold_estimator(c)
         self.pose, self.delta = np.eye(4), np.eye(4)
         self.ms, self.used, self.iters = defaultdict(list), [], []
-
-    def _filter(self, p, size):
-        return voxel_down_sample(p, size) if self.voxel == "kiss" else voxel_filter(p, size, self.scan, self.sort)
 
     def _timed(self, name, f):
         t = time.perf_counter()
@@ -38,8 +33,8 @@ class Odometry:
         return r
 
     def _filters(self, pts):
-        thin = self._filter(pts, 0.5 * self.cell)                       # goes into the map
-        return thin, pts if self.keep == 0 else self._filter(thin, self.keep)
+        thin = voxel_down_sample(pts, 0.5 * self.cell)                  # goes into the map
+        return thin, pts if self.keep == 0 else voxel_down_sample(thin, self.keep)
 
     def add(self, scan):
         pts = self._timed("clean up", lambda: np.asarray(
@@ -50,8 +45,7 @@ class Odometry:
         def run_icp():
             if self.icp == "kiss":
                 return self.reg.align_points_to_map(src, self.map, guess, 3 * sigma, sigma)
-            module = my_icp if self.icp == "mine" else icp_solution
-            T, n = module.align(src, self.map.point_cloud(), guess, 3 * sigma, sigma, self.cell)
+            T, n = my_icp.align(src, self.map.point_cloud(), guess, 3 * sigma, sigma, self.cell)
             self.iters.append(n)
             return T
 

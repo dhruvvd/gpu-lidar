@@ -38,7 +38,6 @@ Each run prints the stage times, saves `results/map.png` and adds a row to `resu
 1. **Read** the KISS-ICP paper, then redo the table above on your Mac.
 2. **Write the alignment step** in `glidar/icp.py`: `nearest`, `normal_equations`, `align`.
    Slow and simple is right. Each has its own test in `tests/test_icp.py`.
-   Stuck for more than a third of the flight? Open `glidar/icp_solution.py` (spoiler).
 3. **Swap brute force for cubes** in `nearest`: sort the map by cube, look in the 27 around each point.
    The CUDA particles PDF explains this method.
 4. **Metal.** Turn `nearest` into a kernel, one thread per point. Then the sums in
@@ -46,12 +45,8 @@ Each run prints the stage times, saves `results/map.png` and adds a row to `resu
 5. **The experiment.** Sweep `--keep` on CPU and GPU, and plot drift against time.
 6. **The demo.** A video of the map building up.
 
-Optional: your own prefix sum (`mine` in `glidar/scan.py`, timed by `bench_scan.py`), from the
-Decoupled Fallback paper. It speeds up the voxel filter, which is already the cheap stage.
-
 ## Good to know
 
-- `glidar/voxel.py` has a complete small Metal kernel, `keys_metal`. Copy how it is launched.
 - MLX is lazy: nothing runs until you use the result, so call `mx.eval(...)` before you stop a timer.
 - Put a limit on every loop in a kernel that waits. An endless one can freeze the display.
 - Heat and battery change the timings. Take final numbers plugged in.
